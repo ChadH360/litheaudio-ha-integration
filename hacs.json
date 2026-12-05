@@ -1,6 +1,6 @@
 {
   "name": "Lithe Audio",
-  "description": "Slimmed-down fork of the official Lithe Audio integration: local media player with now-playing from any source, DSP/EQ, chimes and diagnostics. No cloud.",
+  "description": "Slimmed-down fork of the official Lithe Audio integration: local media player, EQ and sound settings that reach the amplifier, restart and diagnostics. No cloud.",
   "render_readme": true,
   "homeassistant": "2024.1.0",
   "hacs": "1.32.0",
