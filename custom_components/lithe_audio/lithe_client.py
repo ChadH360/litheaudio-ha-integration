@@ -247,6 +247,11 @@ class LitheClient:
         self._dsp_refresh_lock = asyncio.Lock()
         # Counter of consecutive resync events — triggers reconnect at 10
         self._resync_count: int = 0
+        # Built once and reused: creating an SSLContext (and loading the
+        # client certificate) on every reconnect attempt is slow and makes
+        # Home Assistant's memory grow during long outages.
+        self._tls_ctx: ssl.SSLContext | None = None
+        self._lost_logged: bool = False
 
     # ── Connection ─────────────────────────────────────────────────────────
 
@@ -271,13 +276,18 @@ class LitheClient:
 
     async def async_connect(self) -> None:
         """Open connection and register with the speaker."""
+        # Never stack a new connection on top of an old one: close the old
+        # socket and cancel its read, heartbeat and background tasks first.
+        self._teardown_connection()
         ctx = None
         if self.use_tls:
-            # load_cert_chain is a blocking file read — do it in an executor
-            loop = asyncio.get_running_loop()
-            ctx = await loop.run_in_executor(
-                None, self._build_tls_context, self.cert_path, self.key_path
-            )
+            if self._tls_ctx is None:
+                # load_cert_chain is a blocking file read — use an executor
+                loop = asyncio.get_running_loop()
+                self._tls_ctx = await loop.run_in_executor(
+                    None, self._build_tls_context, self.cert_path, self.key_path
+                )
+            ctx = self._tls_ctx
 
         self._reader, self._writer = await asyncio.wait_for(
             asyncio.open_connection(self.host, self.port, ssl=ctx),
@@ -291,6 +301,17 @@ class LitheClient:
             if sock:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 # These options aren't always supported, wrap each individually
+                try:
+                    # Fail unacknowledged writes after 20 s instead of the
+                    # kernel's ~15 minutes, so a dead network is noticed fast
+                    # even while data is waiting to be sent.
+                    sock.setsockopt(
+                        socket.IPPROTO_TCP,
+                        getattr(socket, "TCP_USER_TIMEOUT", 18),
+                        20000,
+                    )
+                except (OSError, AttributeError):
+                    pass
                 try:
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 10)
                 except (OSError, AttributeError):
@@ -317,6 +338,7 @@ class LitheClient:
         await asyncio.sleep(0.4)  # speaker needs ~400ms before accepting commands
 
         self.state.connected = True
+        self._lost_logged = False
         _LOGGER.info("Connected to Lithe Audio speaker at %s:%s", self.host, self.port)
 
         # Start background reader and the 30-second re-registration heartbeat.
@@ -388,34 +410,58 @@ class LitheClient:
         task.add_done_callback(self._background_tasks.discard)
         return task
 
-    async def async_disconnect(self) -> None:
-        """Disconnect from speaker."""
+    def _teardown_connection(self) -> None:
+        """Drop the current connection and everything attached to it.
+
+        Safe to call more than once and from inside the read loop. The socket
+        is aborted rather than closed: on a dead network close() waits to
+        flush unsent data that will never be delivered.
+        """
         self.state.connected = False
         self._seen_remote_ids.clear()
-        for task in list(self._background_tasks):
-            task.cancel()
+        current = asyncio.current_task()
+        tasks = list(self._background_tasks) + [
+            self._read_task,
+            getattr(self, "_heartbeat_task", None),
+            self._artwork_refresh_task,
+            self._metadata_refresh_task,
+            self._dsp_initial_refresh_task,
+            self._dsp_readback_task,
+        ]
+        for task in tasks:
+            if task and task is not current and not task.done():
+                task.cancel()
         self._background_tasks.clear()
-        if self._read_task and not self._read_task.done():
-            self._read_task.cancel()
-        if getattr(self, "_heartbeat_task", None) and not self._heartbeat_task.done():
-            self._heartbeat_task.cancel()
-        if self._artwork_refresh_task and not self._artwork_refresh_task.done():
-            self._artwork_refresh_task.cancel()
-        if self._metadata_refresh_task and not self._metadata_refresh_task.done():
-            self._metadata_refresh_task.cancel()
-        if (
-            self._dsp_initial_refresh_task
-            and not self._dsp_initial_refresh_task.done()
-        ):
-            self._dsp_initial_refresh_task.cancel()
-        if self._dsp_readback_task and not self._dsp_readback_task.done():
-            self._dsp_readback_task.cancel()
-        if self._writer:
+        future = self._pending_nv_future
+        if future and not future.done():
+            future.cancel()
+        self._pending_nv_future = None
+        writer, self._writer = self._writer, None
+        self._reader = None
+        if writer is not None:
             try:
-                self._writer.close()
-                await self._writer.wait_closed()
+                writer.transport.abort()
             except Exception:
                 pass
+        self._buf = b""
+        self._resync_count = 0
+
+    def _on_connection_lost(self, reason: object) -> None:
+        """Handle an unexpected loss of the speaker connection."""
+        was_connected = self.state.connected
+        self._teardown_connection()
+        if was_connected and not self._lost_logged:
+            self._lost_logged = True
+            _LOGGER.info(
+                "Lost connection to Lithe Audio speaker at %s (%s); "
+                "will reconnect on the next update",
+                self.host, reason,
+            )
+        self._notify()
+
+    async def async_disconnect(self) -> None:
+        """Disconnect from speaker."""
+        self._teardown_connection()
 
     # ── State refresh ──────────────────────────────────────────────────────
 
@@ -1695,21 +1741,35 @@ class LitheClient:
 
     async def _read_loop(self) -> None:
         """Background task: read and parse incoming packets."""
+        reader = self._reader
+        reason: object = "closed by speaker"
         try:
-            while self.state.connected and self._reader:
+            while self.state.connected and reader is self._reader and reader:
                 try:
-                    chunk = await asyncio.wait_for(self._reader.read(4096), timeout=300.0)
-                    if not chunk:
-                        break
-                    self._buf += chunk
-                    self._process_buffer()
+                    # The speaker answers the 30 s heartbeat, so 90 s of
+                    # silence means the connection is dead, not just idle.
+                    chunk = await asyncio.wait_for(reader.read(4096), timeout=90.0)
                 except asyncio.TimeoutError:
-                    pass
+                    reason = "no data for 90 s"
+                    break
+                if not chunk:
+                    break
+                self._buf += chunk
+                if len(self._buf) > 65536:
+                    _LOGGER.warning(
+                        "Discarding %d unparsed bytes from %s",
+                        len(self._buf), self.host,
+                    )
+                    self._buf = b""
+                    continue
+                self._process_buffer()
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
+            reason = e
             _LOGGER.debug("Read loop ended: %s", e)
-        finally:
-            self.state.connected = False
-            self._notify()
+        if reader is self._reader:
+            self._on_connection_lost(reason)
 
     def _process_buffer(self) -> None:
         """Parse all complete packets from buffer.
@@ -2840,12 +2900,23 @@ class LitheClient:
         if not self._writer or self._writer.is_closing():
             return
         async with self._send_lock:
+            writer = self._writer
+            if not writer or writer.is_closing():
+                return
             loop = asyncio.get_running_loop()
             delay = 0.1 - (loop.time() - self._last_tx_time)
             if delay > 0:
                 await asyncio.sleep(delay)
-            self._writer.write(packet)
-            await self._writer.drain()
+            try:
+                writer.write(packet)
+                await asyncio.wait_for(writer.drain(), timeout=5.0)
+            except (asyncio.TimeoutError, ConnectionError, OSError) as err:
+                if writer is self._writer:
+                    self._on_connection_lost(
+                        "write timed out" if isinstance(err, asyncio.TimeoutError)
+                        else err
+                    )
+                raise ConnectionError(f"Write to {self.host} failed") from err
             self._last_tx_time = loop.time()
 
     async def _send(

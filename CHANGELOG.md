@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.114.5 (ChadH360 fork)
+
+Connection handling when the network drops. On 5 Dec 2026 Home Assistant froze about
+10 seconds after losing its network and was killed (signal 9) at 11:12:57 with this
+integration enabled; with it disabled, the same network loss at 11:18 caused no freeze.
+
+- **A lost connection is now cleaned up properly.** The socket is aborted and its read
+  loop, 30-second heartbeat and background tasks are cancelled. Previously the old
+  socket was left open and its tasks could keep running alongside the new connection
+  after a reconnect.
+- **Reconnecting never stacks a new connection on an old one.** `async_connect` tears
+  down any previous connection first and clears the receive buffer.
+- **Writes time out after 5 seconds** instead of waiting forever on a dead network,
+  which used to hold the send lock and leave every later command, heartbeat and
+  service call waiting behind it.
+- **A silent connection is treated as dead after 90 seconds** (the speaker answers the
+  heartbeat every 30 seconds). Previously it waited in 5-minute steps indefinitely.
+- **TCP_USER_TIMEOUT of 20 seconds**, so the kernel fails unacknowledged writes quickly
+  instead of retrying for about 15 minutes.
+- **The TLS context is built once** and reused, instead of on every reconnect attempt.
+- **The receive buffer is capped at 64 KB.**
+- Logs "Lost connection to Lithe Audio speaker …" once per drop, at info level.
+
 ## 1.4.114.4 (ChadH360 fork)
 
 Removes controls that don't work on the WiFi Speaker V3 (firmware CR443GP_3566)
