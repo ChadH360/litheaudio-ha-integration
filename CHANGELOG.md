@@ -22,6 +22,12 @@ integration enabled; with it disabled, the same network loss at 11:18 caused no 
 - **The TLS context is built once** and reused, instead of on every reconnect attempt.
 - **The receive buffer is capped at 64 KB.**
 - Logs "Lost connection to Lithe Audio speaker …" once per drop, at info level.
+- **Freeze recorder (diagnostic).** During both freezes Home Assistant's event loop
+  stopped and nothing could log, not even the Profiler. While this integration is
+  loaded, `faulthandler` (a C-level watchdog thread) is re-armed every second from the
+  event loop; if the loop stops for 10 seconds, the stack of every thread is written to
+  `/config/lithe_audio_freeze_trace.txt`, showing the exact line that is spinning,
+  whichever integration it belongs to. Nothing is written while the loop is healthy.
 
 ## 1.4.114.4 (ChadH360 fork)
 
