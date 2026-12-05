@@ -1023,6 +1023,10 @@ class LitheClient:
         self.state.bt_enabled = enabled
         self.state.bt_status = "Bluetooth_ON" if enabled else "Bluetooth_OFF"
         self._notify()
+        # As with the EQ, MB#112 writes are not passed to the MCU on
+        # CR443GP_3566; try the MB#111 tunnel first.
+        if await self._async_dsp_tunnel_set(BT_MCU_STATE, 0x02, value):
+            return
         try:
             # This speaker rejects attempts to create another raw MB#111
             # listener while its MCU tunnel is occupied. MB#112 is the working
@@ -1328,6 +1332,18 @@ class LitheClient:
         )
         pkt = header + sub + b"\x00"  # terminator per vendor §10.2
 
+        # Firmware CR443GP_3566 acknowledges MB#112 writes on the LUCI socket
+        # with SUCCESS but never passes them to the amplifier MCU (the speaker
+        # log shows only "[LS->MCU] MB#112 ACKN SUCCESS", no data). Requests
+        # written to the MB#111 TCP tunnel do reach the MCU ("[LS->MCU] MB#112
+        # RESPONSE ...") and it answers, which is how the settings are read.
+        # Send settings the same way, in the same checksummed format as the
+        # tunnel getter, and fall back to MB#112 only if the tunnel fails.
+        if self.use_tls and self.product != PRODUCT_IO1:
+            if await self._async_dsp_tunnel_set(sub_mb, field, byte_val):
+                self._record_local_dsp_command(sub_mb, value, field)
+                return
+
         if not self._writer:
             _LOGGER.warning(
                 "DSP TX sub=0x%02x field=0x%02x val=%d DROPPED — no writer",
@@ -1362,6 +1378,51 @@ class LitheClient:
             self._record_local_dsp_command(sub_mb, value, field)
             if sub_mb == DSP_EQ and self.state.connected:
                 self._schedule_dsp_readback()
+
+    async def _async_dsp_tunnel_set(
+        self, sub_mb: int, field: int, byte_val: int
+    ) -> bool:
+        """Write one MCU setting through the MB#111 tunnel. True if sent."""
+        body = bytes([sub_mb & 0xFF, field & 0xFF, byte_val & 0xFF])
+        packet = bytes([0x00, len(body) + 1, sum(body) & 0xFF]) + body
+        response = b""
+        tunnel_writer: asyncio.StreamWriter | None = None
+        try:
+            async with self._dsp_refresh_lock:
+                tunnel_reader, tunnel_writer = await self._async_open_dsp_tunnel()
+                _LOGGER.info(
+                    "TX DSP tunnel sub=0x%02x field=0x%02x val=0x%02x: %s",
+                    sub_mb, field, byte_val,
+                    " ".join(f"{b:02X}" for b in packet),
+                )
+                tunnel_writer.write(packet)
+                await asyncio.wait_for(tunnel_writer.drain(), timeout=2.0)
+                try:
+                    response = await asyncio.wait_for(
+                        tunnel_reader.read(4096), timeout=0.75
+                    )
+                except asyncio.TimeoutError:
+                    pass
+        except Exception as err:
+            _LOGGER.warning(
+                "DSP tunnel write to %s failed (%s); falling back to MB#112",
+                self.host, err,
+            )
+            return False
+        finally:
+            if tunnel_writer is not None:
+                tunnel_writer.close()
+                try:
+                    await tunnel_writer.wait_closed()
+                except (ConnectionError, OSError):
+                    pass
+        if response:
+            _LOGGER.info(
+                "RX DSP tunnel after set: %s",
+                " ".join(f"{b:02X}" for b in response[:64]),
+            )
+            self._handle_push(MB_DSP, response, DSP_REMOTE_ID)
+        return True
 
     @staticmethod
     def _build_io1_tunnel_packet(
