@@ -2,7 +2,7 @@
   "domain": "lithe_audio",
   "name": "Lithe Audio",
   "codeowners": [
-    "@litheaudio"
+    "@ChadH360"
   ],
   "config_flow": true,
   "documentation": "https://github.com/ChadH360/litheaudio-ha-integration",

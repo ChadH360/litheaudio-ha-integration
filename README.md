@@ -1,154 +1,216 @@
-# Lithe Audio — Home Assistant Integration
+# Lithe Audio — Home Assistant integration (ChadH360 fork)
 
-Direct, local control of Lithe Audio Wi-Fi speakers over the LUCI protocol on port 7777. No cloud, no bridge process, no portal — Home Assistant talks to each speaker directly.
+Local control of Lithe Audio Wi-Fi ceiling speakers from Home Assistant. Home Assistant
+talks to each speaker directly over its local control protocol (LUCI). Nothing goes
+through the cloud.
 
-**Latest: 1.4.114** — starts Spotify faster when the correct target is already available and keeps rapid volume changes smooth and stable.
+This is a **slimmed-down, unofficial fork** of Lithe Audio's own integration (1.4.114).
+It keeps speaker control and the sound settings, drops the extras, and fixes several
+problems found on WiFi Speaker V3 hardware. See [What changed from the official
+integration](#what-changed-from-the-official-integration).
+
+**Current version: 1.4.114.10** · tested on Home Assistant 2026.12 with two WiFi
+Speaker V3 units on firmware `CR443GP_3566`. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
-## ✨ Features
+## What you get
 
-| | |
+Each speaker becomes one device in Home Assistant with these entities.
+
+### Media player
+
+- Play, pause, stop, next and previous track, seek (when the source allows it)
+- Volume, volume step and mute
+- Shuffle and repeat
+- Source selection (the sources each model supports, e.g. AirPlay, Spotify, Bluetooth,
+  Google Cast, Tidal, TuneIn)
+- Now playing (title, artist, album, artwork, position), pushed live by the speaker
+- **Browse media:** Home Assistant's media sources (Radio Browser, TTS, My Media)
+- **Play media / announce:** HTTP(S) URLs and media-source items, including TTS.
+  An announcement can set the volume first with `extra: {volume: 0-100}`.
+
+### Sound settings
+
+| Entity | Range |
 |---|---|
-| 🎵 **Media playback** | Play/pause, volume, next/prev, shuffle, repeat, position tracking |
-| 🟢 **Spotify** | Browse an official HA Spotify account and transfer playback to the selected Lithe speaker |
-| 📻 **Browse media** | Favourites + Adhan + Quran + BBC + HA media sources (Radio Browser, TTS, local files) |
-| 🎼 **Music Assistant** | Artists, albums, tracks, playlists, radio, podcasts and audiobooks from a connected Music Assistant integration |
-| 🕋 **Prayer Scheduler** | Daily Adhan at calculated prayer times for your city — 6 prayers including Sunrise & Sunset |
-| ⏰ **Alarms** | Daily / weekly / monthly with per-day toggles, fade-in volume, multi-room targeting |
-| 🔊 **Multi-room Groups** | Virtual group entities — play across multiple speakers simultaneously |
-| 🎙️ **Chimes & Tannoy** | Up to 14 built-in chimes per model, doorbell ducking, TTS announcements |
-| 🎛️ **DSP / EQ** | Bass, mid, treble, balance, loudness, night mode, output mode |
-| **Favourites 1-10** | Choose a named slot, edit its save name, then save the current track |
-| 🔵 **Bluetooth** | Pair / disconnect / status per speaker |
-| 🔧 **Diagnostics** | Firmware, MAC, RSSI, SSID, network mode, uptime sensors |
+| Audio — EQ Bass / Mid / Treble | −5 to +5 |
+| Audio — EQ Preset | Normal, Acoustic, Jazz, Pop, Hip-Hop (manual bands apply in Normal) |
+| Audio — Balance | −6 to +6 |
+| Audio — Speaker Output | Mono, Stereo, Left, Right |
+| Audio — Loudness | On / off |
+| Audio — Night Mode | On / off |
+| Inputs — Bluetooth | On / off |
+
+These match the controls in the Lithe app. Their values are read back from the
+speaker's amplifier when Home Assistant connects, and after each change.
+
+### Other entities
+
+- **Actions — Restart** button: restarts the speaker (takes about a minute)
+- Diagnostic sensors: Active Source, Model, Firmware, MAC Address, IP Address, SSID,
+  Speaker Status, Timezone
+
+### Services
+
+| Service | What it does |
+|---|---|
+| `lithe_audio.play_url` | Play a direct HTTP(S) audio URL, with an optional title |
+| `lithe_audio.set_name` | Change the speaker's name (as shown in the Lithe app and AirPlay) |
+| `lithe_audio.reboot` | Restart the speaker, same as the Restart button |
 
 ---
 
 ## Supported speakers
 
-| Product | Connection | Chimes | EQ/DSP | Loudness | Bluetooth |
-|---|---|---|---|---|---|
-| WiFi PRO 2 | Secure local | 14 | EQ, Output, Balance | On/Off + gain | ✅ |
-| WiFi Speaker V3 | Secure local | 14 | EQ, Output, Balance | On/Off | ✅ |
-| iO1 | Secure local | 10 | EQ, Output, Balance | — | ✅ |
-| WiFi Speaker V2 | Local | 0 | — | — | — |
-| WiFi PRO | Local | 6 | — | — | — |
-| Micro Subwoofer | Local | 0 | — | — | ✅ |
+| Product | Connection | Status in this fork |
+|---|---|---|
+| WiFi Speaker V3 | Secure (TLS) | **Tested** |
+| WiFi PRO 2 | Secure (TLS) | Code kept from the official integration, untested |
+| iO1 | Secure (TLS) | Code kept, untested |
+| WiFi Speaker V2 | Plain TCP | Code kept, untested |
+| WiFi PRO | Plain TCP | Code kept, untested |
+| Micro Subwoofer | Plain TCP | Code kept, untested |
+
+Each model only gets the controls it supports.
 
 ---
 
 ## Installation
 
-### HACS
+### HACS (custom repository)
 
-1. HACS → ⋮ → **Custom repositories**
-2. Add `https://github.com/LitheAudio-Official/home-assistant-integration` as category **Integration**
-3. Search **Lithe Audio**, install, restart HA
-4. **Settings → Devices & Services → + Add Integration → Lithe Audio**
+1. In HACS, open the **⋮** menu and choose **Custom repositories**.
+2. Add `https://github.com/ChadH360/litheaudio-ha-integration` with the category
+   **Integration**.
+3. Search for **Lithe Audio**, download it, then restart Home Assistant.
 
 ### Manual
 
-Copy `custom_components/lithe_audio/` into your HA `config/custom_components/` and restart.
+Copy `custom_components/lithe_audio/` into your Home Assistant
+`config/custom_components/` folder and restart Home Assistant.
+
+### Adding a speaker
+
+1. Go to **Settings → Devices & services → Add integration → Lithe Audio**.
+2. Choose **Scan network for speakers**, or **Enter speaker IP manually** and pick the
+   model.
+3. Speakers are also discovered automatically through Google Cast, and offered on the
+   Devices & services page.
+
+Give each speaker a fixed IP address (a DHCP reservation on your router).
 
 ---
 
-## Quick start
+## What changed from the official integration
 
-After installing, your Lithe speakers appear in **Settings → Devices & Services → Lithe Audio**.
+### Removed
 
-### Spotify
+The official 1.4.114 polled the speakers heavily and ran a lot of extra code inside Home
+Assistant. On these speakers it was linked to the speaker's web server crashing and to
+Home Assistant freezing. This fork removes:
 
-1. Add Home Assistant's official **Spotify** integration and sign in with a
-   Spotify Premium account.
-2. Start with the Spotify Web Player as the normal playback device. The Lithe
-   integration refreshes Spotify's device list and automatically uses an exact
-   matching speaker when Spotify has published one.
-3. Open the Lithe speaker in **Settings -> Devices & services -> Lithe Audio ->
-   Configure -> Spotify playback target**. If the correct speaker is listed,
-   select it to save the destination for that speaker.
-4. If the speaker is not listed, use the Spotify mobile or desktop app. The
-   Spotify app discovers local speakers differently from the Web Player:
-   play any track, select the missing Lithe speaker in **Connect to a device**,
-   and wait until playback starts. This wakes the speaker and publishes it to
-   Spotify's playback-device list.
-5. Return to Home Assistant, reopen **Spotify playback target**, and select the
-   speaker that has now appeared. Do not select a different speaker merely
-   because it has a similar name.
-6. Open the Lithe media player, choose **Browse media**, then open the
-   **Spotify** account folder.
-7. Selecting an album, playlist, episode, or track transfers the Spotify
-   session to the matching Lithe speaker and starts playback.
+- the Spotify browser and target picker, and the patch the official integration applied
+  to Home Assistant's own Spotify library at start-up
+- Music Assistant library browsing (use Music Assistant's own player instead)
+- prayer times, Adhan and Quran playback
+- alarms, multi-room groups, favourites, built-in chimes and the custom dashboard card
+- Apple TV and Spotify bridges
+- reading the speaker's web page and Google Cast setup page on every refresh
+- Wi-Fi band, Wi-Fi signal, uptime and network-status sensors (the V3 never reports
+  them) and the sound-mode selector on the media player (it duplicated the EQ Preset)
 
-The Web Player can show previously registered or active Spotify Connect
-devices while omitting an idle speaker that the mobile app can still discover
-locally. If automatic matching cannot find the speaker, Spotify remains on the
-Web Player and the integration does not guess another destination. Wake the
-missing speaker from the Spotify app, then save it under **Spotify playback
-target** as described above. The same wake-up may be needed again if Spotify
-removes an idle speaker from its available-device list.
+### Fixed
 
-Spotify credentials remain entirely in the official Spotify integration. The
-Lithe integration only delegates browse and playback actions to its media
-player entity. The integration tries an exact speaker-name match first and
-uses the saved **Spotify playback target** when configured. Ambiguous names are
-rejected to avoid playing in the wrong room.
+- **Home Assistant freezing when the network drops.** With the official integration,
+  losing the network froze Home Assistant within about 10 seconds; memory grew until it
+  was killed. Each speaker connection is now torn down and rebuilt cleanly, with
+  timeouts on every write and on silent connections. Tested with both speakers through
+  a 14-minute outage: no freeze, memory steady, both speakers reconnected on their own.
+- **Sound settings had no effect.** On firmware `CR443GP_3566` the speaker accepts
+  setting changes on its normal control channel and replies "SUCCESS", but never passes
+  them to the amplifier. They are now sent through the amplifier tunnel (port 4444),
+  the same route the readings use. The amplifier confirms each change and keeps it
+  after a reconnect.
+- **Restart button did nothing.** It now restarts the speaker through the speaker's own
+  web form.
+- **Timezone showed Unknown.** The V3 only answers the timezone request when it's sent
+  the way the Lithe app sends it.
+- **The 60-second refresh never ran**, and the start-up device-name sync failed on
+  Home Assistant 2026.11 and later.
+- **"Partial install" warning** at start-up, caused by an install check in the official
+  integration, removed.
 
-### Music Assistant library
+---
 
-The Artists, Albums, Tracks, Playlists, Radio stations, Podcasts and
-Audiobooks entries are supplied by Music Assistant. Install both the Music
-Assistant server/add-on and its Home Assistant integration, then confirm that
-at least one Music Assistant `media_player` entity is enabled and loaded. The
-Lithe browser uses that entity's global library; the add-on dashboard alone
-does not expose a browse API to Home Assistant.
+## How it talks to the speaker
 
-Click **Configure** (gear icon) for:
+Useful if you are debugging with the speaker's own logs (the **Download logs** button
+on the speaker's web page, `http://<speaker-ip>/`).
 
+- **Control:** LUCI over TLS on TCP port 7777 (V3, PRO 2, iO1) or plain TCP (older
+  models). The speaker pushes changes (now playing, position, volume) as they happen.
+- **Heartbeat:** Home Assistant re-registers every 30 seconds so the speaker keeps it
+  as a client.
+- **Refresh:** a light re-read of name, firmware, volume, play state, now playing and
+  timezone every 60 seconds, to catch anything a push missed.
+- **Sound settings:** read and written through the amplifier tunnel on TCP port 4444.
+- **Restart:** an HTTP POST to the speaker's web form (`/goform/SaveAllHandler`).
+
+The secure models need a client certificate. The one shipped in
+`custom_components/lithe_audio/certs/` comes from the official integration.
+
+---
+
+## Known limitations
+
+- **Bluetooth state:** the speaker doesn't report whether Bluetooth is on, so the switch
+  shows the last value Home Assistant sent.
+- **Lithe app EQ (firmware `CR443GP_3566`):** the app shows 0 for bass, mid and treble,
+  and its EQ changes never reach the speaker. Home Assistant reads the real values.
+  This is a Lithe app or firmware issue.
+- **Only the V3 has been tested** with this fork.
+
+---
+
+## Troubleshooting
+
+- **Logs:** add this to `configuration.yaml`, or use **Enable debug logging** on the
+  integration's page:
+
+  ```yaml
+  logger:
+    logs:
+      custom_components.lithe_audio: debug
+  ```
+
+- **Freeze recorder:** while the integration is loaded, if Home Assistant's event loop
+  stops for 10 seconds, the stack of every thread is written to
+  `/config/lithe_audio_freeze_trace.txt`. Attach that file to any freeze report.
+- **Diagnostics:** **Settings → Devices & services → Lithe Audio → ⋮ → Download
+  diagnostics** includes the speaker state and the raw amplifier readback.
+
+Report problems at
+[github.com/ChadH360/litheaudio-ha-integration/issues](https://github.com/ChadH360/litheaudio-ha-integration/issues).
+
+---
+
+## Development
+
+The tests run without Home Assistant installed:
+
+```bash
+python3 tests/test_connection.py custom_components/lithe_audio
+python3 tests/test_dsp_tunnel_set.py custom_components/lithe_audio
+python3 tests/test_timezone.py custom_components/lithe_audio
+rm -rf /tmp/fr && mkdir /tmp/fr && python3 tests/test_freeze_recorder.py custom_components/lithe_audio /tmp/fr
 ```
-📅  Prayer Schedule — Location & defaults
-🕋  Prayer Schedule — Per-prayer settings
-▶️  Test play an Adhan / Quran URL
-📋  View today's schedule
-⏰  Alarms — view, add, edit
-🔊  Multi-room Groups — view, add, edit
-🐞  Debug logging (for support)
-```
 
-### Multi-room groups
-
-1. Configure → 🔊 Multi-room Groups → ➕ Add new group
-2. Name it ("Downstairs"), pick member speakers
-3. Save → reload integration
-4. New entity: `media_player.lithe_group_downstairs`
-5. Control like any media_player — play, volume, source all fan out to members
+Pull requests run Home Assistant's `hassfest` and the HACS validation
+(`.github/workflows/validate.yml`).
 
 ---
 
-## Services
+## Licence
 
-| Service | Description |
-|---|---|
-| `lithe_audio.play_chime` | Play built-in chime |
-| `lithe_audio.play_url` | Stream any HTTP URL |
-| `lithe_audio.play_favourite` | Play saved favourite (1-10) |
-| `lithe_audio.play_quran_juz` | Play any of 30 Juz |
-| `lithe_audio.play_adhan` | Play Adhan from preset dropdown |
-| `lithe_audio.set_volume_preset` | Quick 0/20/40/60/80/100% |
-| `lithe_audio.select_source_type` | Switch source by friendly name |
-| `lithe_audio.alarm_*` | Alarm management (create/update/delete/toggle/snooze/dismiss) |
-| `lithe_audio.group_*` | Group management (create/update/delete) |
-
----
-
-## Network access
-
-Core speaker control uses the local LUCI protocol on TCP/7777. Optional cloud
-access is used only by features you enable: Home Assistant's Spotify
-integration, `api.aladhan.com` prayer times, and audio stream URLs you choose.
-
----
-
-## License
-
-MIT
+MIT. Based on Lithe Audio's official Home Assistant integration.
