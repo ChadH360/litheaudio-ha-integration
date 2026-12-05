@@ -12,14 +12,15 @@ and makes the restart button work.
   The Wi-Fi network is filled in from the SSID the speaker reports over LUCI,
   because the page fills its network list in with JavaScript. Nothing is posted if
   the form or SSID can't be read. Failures now show as an error in Home Assistant.
-- **Removed EQ/DSP controls:** Bass, Mid, Treble, EQ preset (and the media player's
-  sound mode), Balance, Loudness, Night mode and Speaker output, plus the
-  `set_dsp_*` actions. The speaker answers SUCCESS to these commands, but tested
-  changes of up to 7 dB made no audible difference, from Home Assistant or from the
-  Lithe app, and the speaker log shows no matching command reaching the amplifier.
-  The values Home Assistant showed were its own record of what it had sent, not
-  readings from the speaker. The start-up read of DSP settings through the MCU
-  tunnel has been removed too.
+- **Kept the EQ** (Bass, Mid, Treble and EQ preset) and the start-up read of the
+  speaker's DSP settings, so the speaker's own values stay visible. Note: on firmware
+  CR443GP_3566, Bass changes of up to 7 dB made no audible difference from Home
+  Assistant or the Lithe app, and the speaker log showed no matching command reaching
+  the amplifier. Diagnostics show `dsp_state_source` = `speaker` when the values
+  shown came from the speaker, or `local` when they are Home Assistant's own record
+  of what it last sent.
+- **Removed other DSP controls:** the media player's sound mode, Balance, Loudness,
+  Night mode and Speaker output, plus the `set_dsp_*` actions.
 - **Removed sensors that never reported anything:** Wi-Fi Band, Wi-Fi Signal, Uptime
   and Network, and the five-minute Cast `eureka_info` probe that fed them.
 - Removed the Micro subwoofer save button (not used on these speakers).

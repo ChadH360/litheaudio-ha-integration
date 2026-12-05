@@ -329,9 +329,15 @@ class LitheClient:
 
         # Request initial state
         await self.async_refresh()
-        # EQ/DSP settings are not read: on V3 firmware CR443GP_3566 neither
-        # this integration nor the Lithe app can change them (see CHANGELOG
-        # 1.4.114.4), so the HOST-MCU tunnel is left alone.
+        dsp_refreshed = await self.async_dsp_refresh()
+        # The HOST-MCU dump is slower than ordinary LUCI reads and some
+        # installations have several speakers. One bounded read is required
+        # before entity creation so HA starts with the live speaker settings.
+        # If the tunnel is still coming online, retry it in the background.
+        if not dsp_refreshed:
+            self._dsp_initial_refresh_task = asyncio.create_task(
+                self._delayed_initial_dsp_refresh()
+            )
 
     async def _delayed_initial_dsp_refresh(self) -> None:
         """Fetch live DSP state after Core and the entity platforms can start."""

@@ -61,6 +61,22 @@
       "timezone": {
         "name": "Timezone"
       }
+    },
+    "select": {
+      "eq_preset": {
+        "name": "Audio — EQ Preset"
+      }
+    },
+    "number": {
+      "bass": {
+        "name": "Audio — EQ Bass"
+      },
+      "mid": {
+        "name": "Audio — EQ Mid"
+      },
+      "treble": {
+        "name": "Audio — EQ Treble"
+      }
     }
   },
   "services": {
