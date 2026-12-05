@@ -1,5 +1,5 @@
 """Timezone: an empty MB#573 reply must not wipe a known timezone, and the
-heartbeat asks again (on both RemoteIDs over TLS) while it is still blank."""
+heartbeat asks again (RemoteID 0x0000 over TLS) while it is still blank."""
 import asyncio, sys, types, importlib.util
 root = sys.argv[1]
 sys.modules["aiohttp"] = types.ModuleType("aiohttp")
@@ -41,8 +41,8 @@ async def run():
     finally:
         lc.asyncio.sleep = orig_sleep
 asyncio.run(run())
-assert (573, 0xAAAA) in sent and (573, 0x0000) in sent, sent
-print("2 heartbeat retries timezone on both RemoteIDs OK")
+assert (573, 0x0000) in sent and (573, 0xAAAA) not in sent, sent
+print("2 heartbeat retries timezone with RemoteID 0x0000 OK")
 
 sent.clear(); c.state.timezone = "Europe/London"; c.state.connected = True
 asyncio.run(run())

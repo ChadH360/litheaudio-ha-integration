@@ -398,9 +398,10 @@ class LitheClient:
                     # its timer), so retry the timezone here until it
                     # arrives.
                     if not self.state.timezone:
-                        await self._send(0x01, MB_TIMEZONE, "")
                         if self.use_tls:
                             await self._request_timezone_rid0()
+                        else:
+                            await self._send(0x01, MB_TIMEZONE, "")
                     _LOGGER.debug("Heartbeat: re-registered with speaker")
                 except Exception as e:
                     _LOGGER.debug("Heartbeat write failed: %s", e)
@@ -502,7 +503,9 @@ class LitheClient:
                    MB_PLAY_STATE,       # 51  Play State (Tx_ but responds)
                    MB_NOW_PLAYING,      # 42  Now Playing JSON (Tx_ but responds)
                    MB_POSITION,         # 49  Position (Tx_ but responds)
-                   MB_TIMEZONE):        # 573 TimeZone
+                   # 573 TimeZone: LS10 drops the reply to RID 0xAAAA
+                   # ("Ignoring Remote ID which is not Valid"); asked below.
+                   *(() if self.use_tls else (MB_TIMEZONE,))):
             await self._send(0x01, mb, "")
             await asyncio.sleep(0.05)
 
@@ -512,9 +515,9 @@ class LitheClient:
             await self._send(0x01, MB_RSSI, "", remote_id=0xAAAA)
             await asyncio.sleep(0.05)
 
-        # The Lithe app asks for MB#573 with RemoteID 0x0000. Until the
-        # timezone is known, ask that way too.
-        if self.use_tls and not self.state.timezone:
+        # LS10 only answers MB#573 sent with RemoteID 0x0000, as the Lithe
+        # app sends it.
+        if self.use_tls:
             await self._request_timezone_rid0()
 
         # MB#91 NETWORK INFO requires SET MACADDR payload (per spec §9.35).

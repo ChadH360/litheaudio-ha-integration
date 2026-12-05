@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.114.10 (ChadH360 fork)
+
+- **Device lookup updated for Home Assistant 2026.12.** 2026.12 deprecates
+  `device_registry.async_get_device()` (removal in 2027.8) and logs a warning for it at
+  start-up. The device-name sync now calls `async_get_device_by_identifier()` with the
+  config entry ID, falling back to `async_get_device()` on releases that lack it.
+- **Timezone asked the one way the V3 answers.** The speaker log shows it dropping the
+  reply to the RemoteID 0xAAAA timezone request every minute ("Ignoring Remote ID which
+  is not Valid"). The V3 is now only asked with RemoteID 0x0000, as the Lithe app does.
+
 ## 1.4.114.9 (ChadH360 fork)
 
 - **Device-name sync fixed.** Home Assistant 2026.11 requires a config entry ID for
