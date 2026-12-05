@@ -354,6 +354,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    from . import freeze_recorder
+    await freeze_recorder.async_start(hass)
+
     _register_services(hass)
 
     return True
@@ -375,6 +378,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             for v in bucket.values()
         )
         if not has_other_entries:
+            from . import freeze_recorder
+            await freeze_recorder.async_stop(hass)
             for svc in _SERVICES:
                 if hass.services.has_service(DOMAIN, svc):
                     hass.services.async_remove(DOMAIN, svc)
