@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.114.4 (ChadH360 fork)
+
+- Removed the startup "PARTIAL INSTALL DETECTED" check. It looked for marker text
+  in four files, and the media player rewritten in 1.4.114.2 no longer contains its
+  marker, so every start logged a false error. HACS replaces the whole folder on
+  update, so the check is no longer needed. The version line is still logged at start.
+
 ## 1.4.114.3 (ChadH360 fork)
 
 - The player shows the Lithe Audio logo when there is no track artwork, instead of a
