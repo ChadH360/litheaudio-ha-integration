@@ -494,7 +494,8 @@ class LitheClient:
         # Standard refresh — speaker responds to all of these
         for mb in (MB_DEVICE_NAME,      # 90  Device Name
                    MB_FIRMWARE,         # 5   Firmware Version
-                   MB_INTERFACE_IP,     # 123 Interface IP
+                   # 123 Interface IP: LS10 logs "Message Box 123 not found"
+                   *(() if self.use_tls else (MB_INTERFACE_IP,)),
                    MB_NETWORK_STATUS,   # 124 Network Status
                    MB_VOLUME,           # 64  Volume
                    MB_SOURCE,           # 50  Current Source (Tx_ but responds)
@@ -505,24 +506,22 @@ class LitheClient:
             await self._send(0x01, mb, "")
             await asyncio.sleep(0.05)
 
-        # The TechNote specifies RID 0xAAAA for MB#151, while current Lithe
-        # app traffic commonly uses RID 0x0000. Some LS10 firmware only
-        # answers one route, so issue the same documented GET through both.
-        await self._send(0x01, MB_RSSI, "", remote_id=0xAAAA)
-        await asyncio.sleep(0.05)
-        if self.use_tls:
-            await self._send(0x01, MB_RSSI, "", remote_id=0x0000)
+        # MB#151 RSSI: LUCI v15.0.7 marks it unsupported on LS10, and the V3
+        # never answers it, so only ask LS9.
+        if not self.use_tls:
+            await self._send(0x01, MB_RSSI, "", remote_id=0xAAAA)
             await asyncio.sleep(0.05)
 
-        # The Lithe app asks for MB#573 with RemoteID 0x0000, and the speaker
-        # logs show it answering that request. Ask through both routes, as
-        # for MB#151, so the timezone is not left blank.
-        if self.use_tls:
+        # The Lithe app asks for MB#573 with RemoteID 0x0000. Until the
+        # timezone is known, ask that way too.
+        if self.use_tls and not self.state.timezone:
             await self._request_timezone_rid0()
 
-        # MB#91 NETWORK INFO requires SET MACADDR payload (per spec §9.35)
-        await self._send(0x02, MB_NETWORK_INFO, "MACADDR")
-        await asyncio.sleep(0.05)
+        # MB#91 NETWORK INFO requires SET MACADDR payload (per spec §9.35).
+        # The MAC address never changes, so ask only until it is known.
+        if not self.state.mac:
+            await self._send(0x02, MB_NETWORK_INFO, "MACADDR")
+            await asyncio.sleep(0.05)
 
         # MB#70 is not implemented by the WiFi Micro Subwoofer.
         if self.supports_favourites:
@@ -1025,7 +1024,7 @@ class LitheClient:
         self._notify()
         # As with the EQ, MB#112 writes are not passed to the MCU on
         # CR443GP_3566; try the MB#111 tunnel first.
-        if await self._async_dsp_tunnel_set(BT_MCU_STATE, 0x02, value):
+        if await self._async_dsp_tunnel_set(BT_MCU_STATE, 0x02, value) != "failed":
             return
         try:
             # This speaker rejects attempts to create another raw MB#111
@@ -1340,8 +1339,12 @@ class LitheClient:
         # Send settings the same way, in the same checksummed format as the
         # tunnel getter, and fall back to MB#112 only if the tunnel fails.
         if self.use_tls and self.product != PRODUCT_IO1:
-            if await self._async_dsp_tunnel_set(sub_mb, field, byte_val):
+            result = await self._async_dsp_tunnel_set(sub_mb, field, byte_val)
+            if result == "sent":
+                # No reply from the amplifier: show the value we sent.
                 self._record_local_dsp_command(sub_mb, value, field)
+            if result != "failed":
+                # "confirmed": the amplifier's own reply is already applied.
                 return
 
         if not self._writer:
@@ -1381,8 +1384,12 @@ class LitheClient:
 
     async def _async_dsp_tunnel_set(
         self, sub_mb: int, field: int, byte_val: int
-    ) -> bool:
-        """Write one MCU setting through the MB#111 tunnel. True if sent."""
+    ) -> str:
+        """Write one MCU setting through the MB#111 tunnel.
+
+        Returns "confirmed" when the amplifier replied (its reply is applied
+        to the state), "sent" when it was written with no reply, or "failed".
+        """
         body = bytes([sub_mb & 0xFF, field & 0xFF, byte_val & 0xFF])
         packet = bytes([0x00, len(body) + 1, sum(body) & 0xFF]) + body
         response = b""
@@ -1408,7 +1415,7 @@ class LitheClient:
                 "DSP tunnel write to %s failed (%s); falling back to MB#112",
                 self.host, err,
             )
-            return False
+            return "failed"
         finally:
             if tunnel_writer is not None:
                 tunnel_writer.close()
@@ -1422,7 +1429,8 @@ class LitheClient:
                 " ".join(f"{b:02X}" for b in response[:64]),
             )
             self._handle_push(MB_DSP, response, DSP_REMOTE_ID)
-        return True
+            return "confirmed"
+        return "sent"
 
     @staticmethod
     def _build_io1_tunnel_packet(

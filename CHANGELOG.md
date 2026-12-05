@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.114.9 (ChadH360 fork)
+
+- **Device-name sync fixed.** Home Assistant 2026.11 requires a config entry ID for
+  `async_get_device_by_identifier()`, so the start-up step that keeps the device name in
+  line with the speaker's name failed every time ("Device-name migration skipped").
+  It now uses `async_get_device()`.
+- **The 60-second background refresh actually runs.** Every update pushed by the
+  speaker restarted its timer, and the speaker pushes at least every 30 seconds, so it
+  never fired. Pushes now update the entities without restarting the timer.
+- **Lighter refresh on the V3.** Stopped asking for things the V3 doesn't answer
+  (interface IP, Wi-Fi signal) and things that never change once known (MAC address,
+  and the extra timezone request).
+- **EQ and other settings show the amplifier's reply.** When the amplifier confirms a
+  change, its reply is kept as the state, rather than being overwritten by the value
+  Home Assistant sent.
+
 ## 1.4.114.8 (ChadH360 fork)
 
 - **EQ and other speaker settings are now sent through the amplifier tunnel.** The
