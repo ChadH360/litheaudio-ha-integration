@@ -48,12 +48,23 @@
         "name": "Reboot"
       }
     },
+    "sensor": {
+      "active_source": {
+        "name": "Active Source"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "mac_address": {
+        "name": "MAC Address"
+      },
+      "timezone": {
+        "name": "Timezone"
+      }
+    },
     "select": {
       "eq_preset": {
         "name": "Audio — EQ Preset"
-      },
-      "speaker_output": {
-        "name": "Audio — Speaker Output"
       }
     },
     "number": {
@@ -65,46 +76,6 @@
       },
       "treble": {
         "name": "Audio — EQ Treble"
-      },
-      "balance": {
-        "name": "Audio — Balance"
-      }
-    },
-    "switch": {
-      "night_mode": {
-        "name": "Audio — Night Mode"
-      },
-      "loudness": {
-        "name": "Audio — Loudness"
-      },
-      "bluetooth": {
-        "name": "Inputs — Bluetooth"
-      },
-      "aux_in": {
-        "name": "Inputs — AUX In"
-      },
-      "spdif_in": {
-        "name": "Inputs — SPDIF In"
-      }
-    },
-    "sensor": {
-      "active_source": {
-        "name": "Active Source"
-      },
-      "firmware": {
-        "name": "Firmware"
-      },
-      "mac_address": {
-        "name": "MAC Address"
-      },
-      "wifi_band": {
-        "name": "Wi-Fi Band"
-      },
-      "timezone": {
-        "name": "Timezone"
-      },
-      "uptime": {
-        "name": "Uptime"
       }
     }
   },

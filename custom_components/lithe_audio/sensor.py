@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import (
-    SensorDeviceClass, SensorEntity, SensorStateClass,
+    SensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -26,13 +25,9 @@ async def async_setup_entry(
         LitheModelSensor(coordinator, entry),
         LitheFirmwareSensor(coordinator, entry),
         LitheMacSensor(coordinator, entry),
-        LitheWifiBandSensor(coordinator, entry),
         LitheTimezoneSensor(coordinator, entry),
-        LitheUptimeSensor(coordinator, entry),
         LitheIpAddressSensor(coordinator, entry),
         LitheSSIDSensor(coordinator, entry),
-        LitheRSSISensor(coordinator, entry),
-        LitheNetworkStatusSensor(coordinator, entry),
         LitheSpeakerStatusSensor(coordinator, entry),
     ])
 
@@ -125,20 +120,6 @@ class LitheMacSensor(_LitheBaseSensor):
         return self._client.state.mac or "Unknown"
 
 
-class LitheWifiBandSensor(_LitheBaseSensor):
-    _attr_name = "Wi-Fi Band"
-    _attr_icon = "mdi:wifi"
-
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data['host']}_{entry.entry_id}_wifi_band"
-
-    @property
-    def native_value(self) -> str:
-        value = self._client.state.wifi_band.strip()
-        return value if value in {"2.4 GHz", "5 GHz", "6 GHz"} else "Unknown"
-
-
 class LitheTimezoneSensor(_LitheBaseSensor):
     _attr_name = "Timezone"
     _attr_icon = "mdi:clock-outline"
@@ -150,27 +131,6 @@ class LitheTimezoneSensor(_LitheBaseSensor):
     @property
     def native_value(self) -> str:
         return self._client.state.timezone or "Unknown"
-
-
-class LitheUptimeSensor(_LitheBaseSensor):
-    """Uptime from Cast HTTP — read via coordinator extra data."""
-    _attr_name = "Uptime"
-    _attr_icon = "mdi:timer-outline"
-    _attr_native_unit_of_measurement = "h"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data['host']}_{entry.entry_id}_uptime"
-        self._uptime_h: float = 0.0
-
-    @property
-    def native_value(self) -> float:
-        return round(self._uptime_h, 1)
-
-    def set_uptime(self, hours: float) -> None:
-        self._uptime_h = hours
-        self.async_write_ha_state()
 
 
 class LitheIpAddressSensor(_LitheBaseSensor):
@@ -206,38 +166,6 @@ class LitheSSIDSensor(_LitheBaseSensor):
     @property
     def native_value(self) -> str:
         return self._client.state.ssid or "Unknown"
-
-
-class LitheRSSISensor(_LitheBaseSensor):
-    """Wi-Fi signal strength in dBm (from MB#151)."""
-    _attr_name = "Wi-Fi Signal"
-    _attr_icon = "mdi:wifi-strength-2"
-    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
-    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data['host']}_{entry.entry_id}_rssi"
-
-    @property
-    def native_value(self) -> int | None:
-        v = self._client.state.wifi_rssi_dbm
-        return v if v != 0 else None
-
-
-class LitheNetworkStatusSensor(_LitheBaseSensor):
-    """Active network interface (WLAN/Ethernet/P2P/Config) from MB#124."""
-    _attr_name = "Network"
-    _attr_icon = "mdi:lan-connect"
-
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data['host']}_{entry.entry_id}_network_status"
-
-    @property
-    def native_value(self) -> str:
-        return self._client.state.network_status or "Unknown"
 
 
 class LitheSpeakerStatusSensor(_LitheBaseSensor):

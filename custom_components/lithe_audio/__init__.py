@@ -13,9 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import (
     CONF_CERT_PATH, CONF_HOST, CONF_KEY_PATH,
     CONF_PORT, CONF_PRODUCT, CONF_USE_TLS, DATA_COORDINATOR, DOMAIN,
-    DSP_BALANCE, DSP_BASS_FIELD, DSP_EQ, DSP_EQ_BANDS, DSP_LOUDNESS,
-    DSP_MID_FIELD, DSP_NIGHTMODE, DSP_OUTPUT, DSP_TREBLE_FIELD,
-    EQ_PRESETS, LS9_PRODUCTS, OUT_OPTIONS, PRODUCT_NAMES,
+    LS9_PRODUCTS, PRODUCT_NAMES,
     capability_product_from_state, caps,
 )
 from .coordinator import LitheAudioCoordinator
@@ -28,7 +26,6 @@ PLATFORMS = [
     Platform.BUTTON,
     Platform.NUMBER,
     Platform.SELECT,
-    Platform.SWITCH,
     Platform.SENSOR,
 ]
 
@@ -76,59 +73,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Lithe Audio from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
 
-    # Version banner — helps diagnose partial-install issues. Run this once
-    # per integration load rather than once for every configured speaker.
-    def _read_install_info() -> tuple[str, list[str]]:
-        """Read manifest version + check critical files for staleness.
-
-        Runs in executor to avoid blocking the event loop with sync I/O.
-        Returns (version, list_of_stale_files).
-        """
+    # Version banner, logged once per integration load rather than once per
+    # configured speaker. HACS replaces the whole folder on every update, so
+    # the old per-file "partial install" marker check has been dropped: it
+    # raised a false alarm whenever a checked file was rewritten.
+    def _read_manifest_version() -> str:
+        """Read the manifest version (runs in executor; sync file I/O)."""
         import json as _json
         from pathlib import Path as _Path
-        _here = _Path(__file__).parent
-        _version = "unknown"
-        _mpath = _here / "manifest.json"
-        if _mpath.exists():
-            try:
-                with open(_mpath) as _f:
-                    _version = _json.load(_f).get("version", "unknown")
-            except Exception:
-                pass
-        # Critical-file freshness check via known markers in current code
-        _expected_markers = {
-            "lithe_client.py": '"id": "home-assistant"',
-            "switch.py": "LitheHighPassProtectionSwitch",
-            "number.py": "LitheLoudnessNumber",
-            "media_player.py": "_EXCLUDED_SOURCES",
-        }
-        _stale: list[str] = []
-        for _fname, _marker in _expected_markers.items():
-            _fpath = _here / _fname
-            try:
-                _text = _fpath.read_text(encoding="utf-8", errors="ignore")
-                if _marker not in _text:
-                    _stale.append(_fname)
-            except Exception:
-                pass
-        return _version, _stale
+        try:
+            with open(_Path(__file__).parent / "manifest.json") as _f:
+                return _json.load(_f).get("version", "unknown")
+        except Exception:
+            return "unknown"
 
     if not domain_data.get("_install_info_logged"):
         domain_data["_install_info_logged"] = True
         try:
-            _version, _stale = await hass.async_add_executor_job(_read_install_info)
+            _version = await hass.async_add_executor_job(_read_manifest_version)
             _LOGGER.info(
                 "Lithe Audio integration starting (manifest version %s)",
                 _version,
             )
-            for _fname in _stale:
-                _LOGGER.error(
-                    "PARTIAL INSTALL DETECTED: %s is STALE (missing marker). "
-                    "Delete /config/custom_components/lithe_audio/ entirely "
-                    "and reinstall v%s. Bug reports from a partial install "
-                    "won't be reproducible.",
-                    _fname, _version,
-                )
         except Exception:
             pass
 
@@ -357,6 +323,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ("button", f"{host}_{entry.entry_id}_chime_{slot}")
         for slot in range(1, 16)
     )
+    # Balance, loudness, night mode, speaker output and the other DSP
+    # switches were removed in 1.4.114.4 (no audible effect on V3 firmware
+    # CR443GP_3566). The EQ bands and EQ preset are kept so the speaker's
+    # settings stay visible. Remove every switch, and every number/select
+    # other than the EQ ones, that this entry left in the registry.
+    keep = {
+        ("number", f"{host}_{entry.entry_id}_{key}")
+        for key in ("treble", "mid", "bass")
+    } | {("select", f"{host}_{entry.entry_id}_eq")}
+    for registry_entry in er.async_entries_for_config_entry(
+        registry, entry.entry_id
+    ):
+        if registry_entry.domain == "switch" or (
+            registry_entry.domain in ("number", "select")
+            and (registry_entry.domain, registry_entry.unique_id) not in keep
+        ):
+            registry.async_remove(registry_entry.entity_id)
+    # Sensors that never reported a value on these speakers.
+    obsolete_unique_ids.extend(
+        ("sensor", f"{host}_{entry.entry_id}_{key}")
+        for key in ("wifi_band", "uptime", "rssi", "network_status")
+    )
     for entity_domain, unique_id in obsolete_unique_ids:
         entity_id = registry.async_get_entity_id(
             entity_domain, DOMAIN, unique_id
@@ -439,11 +427,7 @@ def _resolve_coordinators(hass: HomeAssistant, call: ServiceCall) -> list[LitheA
     return coordinators
 
 
-_SERVICES = (
-    "play_url", "set_name", "reboot",
-    "set_dsp_eq", "set_dsp_eq_band", "set_dsp_output",
-    "set_dsp_nightmode", "set_dsp_balance", "set_dsp_loudness",
-)
+_SERVICES = ("play_url", "set_name", "reboot")
 
 
 def _register_services(hass: HomeAssistant) -> None:
@@ -480,46 +464,6 @@ def _register_services(hass: HomeAssistant) -> None:
     async def svc_reboot(call: ServiceCall) -> None:
         await _for_each(call, lambda c: c.async_reboot())
 
-    async def svc_set_eq(call: ServiceCall) -> None:
-        preset = call.data.get("preset", "Normal")
-        idx = EQ_PRESETS.index(preset) if preset in EQ_PRESETS else 0
-        await _for_each(call, lambda c: c.async_dsp_command(DSP_EQ, idx))
-
-    async def svc_set_output(call: ServiceCall) -> None:
-        mode = call.data.get("mode", "Stereo")
-        idx = OUT_OPTIONS.index(mode) if mode in OUT_OPTIONS else 0
-        await _for_each(call, lambda c: c.async_dsp_command(DSP_OUTPUT, idx))
-
-    async def svc_set_nightmode(call: ServiceCall) -> None:
-        val = 1 if call.data.get("enabled") else 0
-        await _for_each(call, lambda c: c.async_dsp_command(DSP_NIGHTMODE, val))
-
-    async def svc_set_eq_band(call: ServiceCall) -> None:
-        fields = {
-            "Bass": DSP_BASS_FIELD,
-            "Mid": DSP_MID_FIELD,
-            "Treble": DSP_TREBLE_FIELD,
-        }
-        field = fields.get(call.data.get("band", "Bass"), DSP_BASS_FIELD)
-        val = max(-5, min(5, int(call.data.get("value", 0))))
-        await _for_each(
-            call, lambda c: c.async_dsp_command(DSP_EQ_BANDS, val, field)
-        )
-
-    async def svc_set_balance(call: ServiceCall) -> None:
-        val = max(-6, min(6, int(call.data.get("balance", 0))))
-        await _for_each(call, lambda c: c.async_dsp_command(DSP_BALANCE, val))
-
-    async def svc_set_loudness(call: ServiceCall) -> None:
-        val = 1 if call.data.get("enabled") else 0
-        await _for_each(call, lambda c: c.async_dsp_command(DSP_LOUDNESS, val))
-
     hass.services.async_register(DOMAIN, "play_url",          svc_play_url)
     hass.services.async_register(DOMAIN, "set_name",          svc_set_name)
     hass.services.async_register(DOMAIN, "reboot",            svc_reboot)
-    hass.services.async_register(DOMAIN, "set_dsp_eq",        svc_set_eq)
-    hass.services.async_register(DOMAIN, "set_dsp_eq_band",   svc_set_eq_band)
-    hass.services.async_register(DOMAIN, "set_dsp_output",    svc_set_output)
-    hass.services.async_register(DOMAIN, "set_dsp_nightmode", svc_set_nightmode)
-    hass.services.async_register(DOMAIN, "set_dsp_balance",   svc_set_balance)
-    hass.services.async_register(DOMAIN, "set_dsp_loudness",  svc_set_loudness)
