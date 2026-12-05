@@ -2,10 +2,32 @@
 
 ## 1.4.114.4 (ChadH360 fork)
 
+Removes controls that don't work on the WiFi Speaker V3 (firmware CR443GP_3566)
+and makes the restart button work.
+
+- **Restart button now works.** LUCI has no host-initiated reboot, so the old button
+  only logged a warning. It now does what the speaker's web page does (its hidden
+  Power Menu → Restart Device): reads the current settings form from `/index.asp`,
+  changes only `Settings` to `Reboot` and posts it back to `/goform/SaveAllHandler`.
+  The Wi-Fi network is filled in from the SSID the speaker reports over LUCI,
+  because the page fills its network list in with JavaScript. Nothing is posted if
+  the form or SSID can't be read. Failures now show as an error in Home Assistant.
+- **Removed EQ/DSP controls:** Bass, Mid, Treble, EQ preset (and the media player's
+  sound mode), Balance, Loudness, Night mode and Speaker output, plus the
+  `set_dsp_*` actions. The speaker answers SUCCESS to these commands, but tested
+  changes of up to 7 dB made no audible difference, from Home Assistant or from the
+  Lithe app, and the speaker log shows no matching command reaching the amplifier.
+  The values Home Assistant showed were its own record of what it had sent, not
+  readings from the speaker. The start-up read of DSP settings through the MCU
+  tunnel has been removed too.
+- **Removed sensors that never reported anything:** Wi-Fi Band, Wi-Fi Signal, Uptime
+  and Network, and the five-minute Cast `eureka_info` probe that fed them.
+- Removed the Micro subwoofer save button (not used on these speakers).
+- Entities for everything removed are deleted from the entity registry on load.
 - Removed the startup "PARTIAL INSTALL DETECTED" check. It looked for marker text
   in four files, and the media player rewritten in 1.4.114.2 no longer contains its
   marker, so every start logged a false error. HACS replaces the whole folder on
-  update, so the check is no longer needed. The version line is still logged at start.
+  update, so the check is no longer needed. The version line is still logged.
 
 ## 1.4.114.3 (ChadH360 fork)
 

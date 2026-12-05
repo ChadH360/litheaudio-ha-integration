@@ -329,15 +329,9 @@ class LitheClient:
 
         # Request initial state
         await self.async_refresh()
-        dsp_refreshed = await self.async_dsp_refresh()
-        # The HOST-MCU dump is slower than ordinary LUCI reads and some
-        # installations have several speakers. One bounded read is required
-        # before entity creation so HA starts with the live speaker settings.
-        # If the tunnel is still coming online, retry it in the background.
-        if not dsp_refreshed:
-            self._dsp_initial_refresh_task = asyncio.create_task(
-                self._delayed_initial_dsp_refresh()
-            )
+        # EQ/DSP settings are not read: on V3 firmware CR443GP_3566 neither
+        # this integration nor the Lithe app can change them (see CHANGELOG
+        # 1.4.114.4), so the HOST-MCU tunnel is left alone.
 
     async def _delayed_initial_dsp_refresh(self) -> None:
         """Fetch live DSP state after Core and the entity platforms can start."""
@@ -474,11 +468,8 @@ class LitheClient:
             self._nv_model_probe_complete = True
         await self.async_read_nv("ssid")
 
-        # LUCI v15.0.7 explicitly marks MB#151 unsupported on LS10/11.
-        # Cast diagnostics provide RSSI and, on newer builds, the connected
-        # frequency/channel used to derive the actual Wi-Fi band.
-        if self.use_tls:
-            await self._refresh_cast_wifi_state()
+        # The Cast eureka_info Wi-Fi probe has been dropped: it never returned
+        # signal or band data on these speakers, so its sensors were removed.
 
         # Bluetooth control is not used in this build. The speaker's web page
         # was previously read on every refresh to get the Bluetooth flag; that
@@ -1190,21 +1181,55 @@ class LitheClient:
             _LOGGER.debug("Cast Wi-Fi diagnostics unavailable for %s", self.host)
 
     async def async_reboot(self) -> None:
-        """Request speaker reboot.
+        """Restart the speaker through its web page's Save All form.
 
-        Per LUCI spec §9.42–9.43, MB#114 and MB#115 form a request/grant
-        pair where LSx asks the HOST to reboot it (during OTA). There is
-        NO documented host-initiated "reboot now" command in the LUCI
-        protocol.
+        LUCI has no host-initiated reboot command. The speaker's web page has
+        a (hidden) Power Menu whose "Restart Device" option posts the whole
+        device form to /goform/SaveAllHandler with Settings=Reboot; the
+        firmware logs it as "GoForm_SetSystemSettings sysSettings = Reboot".
 
-        Sending MB#114 from us is a protocol violation that the speaker
-        ignores. The only reliable way to reboot is via the Lithe app
-        or HTTP Cast endpoint, neither of which is exposed via LUCI.
+        The handler also re-applies every other field it is sent (name, Wi-Fi
+        network, static IP and so on), so this reads the form's current values
+        from the page and posts them back unchanged, as a browser would, with
+        only Settings changed. The page fills its Wi-Fi list in with
+        JavaScript, so the raw HTML has no network selected; the SSID the
+        speaker reports over LUCI is used instead. The firmware then logs
+        "Same ssid ... skipping network configuration". If the form or the
+        SSID can't be read, nothing is posted.
         """
-        _LOGGER.warning(
-            "Reboot via LUCI is not supported by the speaker firmware. "
-            "Use the Lithe Audio app or power-cycle the speaker manually."
-        )
+        ssid = (self.state.ssid or "").strip()
+        if not ssid:
+            raise RuntimeError(
+                "Speaker's Wi-Fi network is not known yet; restart not sent"
+            )
+        timeout = aiohttp.ClientTimeout(total=10)
+        base = f"http://{self.host}"
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(f"{base}/index.asp") as resp:
+                resp.raise_for_status()
+                page = await resp.text(errors="replace")
+            fields = _parse_save_all_form(page)
+            if (
+                not fields.get("DeviceName")
+                or "SSID" not in fields
+                or "Settings" not in fields
+            ):
+                raise RuntimeError(
+                    "Could not read the speaker's settings form; restart not sent"
+                )
+            fields["SSID"] = ssid
+            fields["Settings"] = "Reboot"
+            _LOGGER.info("Restarting Lithe Audio speaker at %s", self.host)
+            async with session.post(
+                f"{base}/goform/SaveAllHandler",
+                data=list(fields.items()),
+                headers={"Referer": f"{base}/index.asp", "Origin": base},
+                allow_redirects=False,
+            ) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(
+                        f"Speaker refused the restart request (HTTP {resp.status})"
+                    )
 
     async def async_factory_reset(self) -> None:
         """Factory reset via MB#150."""
@@ -3458,3 +3483,91 @@ class LitheClientLS9(LitheClient):
         for task in list(self._background_tasks):
             task.cancel()
         self._background_tasks.clear()
+
+
+
+def _parse_save_all_form(page: str) -> dict[str, str]:
+    """Return the fields a browser would submit for the dev_det_form form.
+
+    Text, hidden and password inputs send their value; checkboxes and radios
+    only when checked; a select sends its selected option, or its first
+    option when none is marked selected. Returns an empty dict if the form
+    isn't found.
+    """
+    from html.parser import HTMLParser
+
+    class _FormParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.in_form = False
+            self.fields: dict[str, str] = {}
+            self._select: str | None = None
+            self._first: str | None = None
+            self._chosen: str | None = None
+            self._opt_value: str | None = None
+            self._opt_selected = False
+            self._opt_text = ""
+            self._in_option = False
+
+        def handle_starttag(self, tag, attrs):
+            a = {k: (v if v is not None else "") for k, v in attrs}
+            if tag == "form":
+                self.in_form = a.get("id") == "dev_det_form"
+                return
+            if not self.in_form:
+                return
+            name = a.get("name")
+            if a.get("form") and a.get("form") != "dev_det_form":
+                return  # belongs to another form (e.g. the volume slider)
+            if tag == "input" and name:
+                kind = a.get("type", "text").lower()
+                if kind in ("checkbox", "radio"):
+                    if "checked" in a:
+                        self.fields[name] = a.get("value") or "on"
+                elif kind not in ("button", "submit", "reset", "file", "image"):
+                    self.fields[name] = a.get("value", "")
+            elif tag == "select" and name:
+                self._select, self._first, self._chosen = name, None, None
+            elif tag == "option" and self._select:
+                self._close_option()
+                self._in_option = True
+                self._opt_value = a["value"] if "value" in a else None
+                self._opt_selected = "selected" in a
+                self._opt_text = ""
+
+        def handle_data(self, data):
+            if self._in_option:
+                self._opt_text += data
+
+        def _close_option(self) -> None:
+            if not self._in_option:
+                return
+            value = (
+                self._opt_value
+                if self._opt_value is not None
+                else self._opt_text.strip()
+            )
+            if self._first is None:
+                self._first = value
+            if self._opt_selected:
+                self._chosen = value
+            self._in_option = False
+
+        def handle_endtag(self, tag):
+            if not self.in_form:
+                return
+            if tag == "option":
+                self._close_option()
+            elif tag == "select" and self._select:
+                self._close_option()  # </option> is optional in HTML
+                self.fields[self._select] = (
+                    self._chosen if self._chosen is not None
+                    else (self._first or "")
+                )
+                self._select = None
+            elif tag == "form":
+                self.in_form = False
+
+    parser = _FormParser()
+    parser.feed(page)
+    return parser.fields

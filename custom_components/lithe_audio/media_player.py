@@ -33,9 +33,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    CONF_PRODUCT, DATA_COORDINATOR, DOMAIN, MB_SOURCE, PRODUCT_MICRO,
-    PRODUCT_NAMES, PRODUCT_SOURCES, SOURCES, SUB_DSP_PROFILE,
-    SUB_DSP_SET_FIELD, SUB_PROFILE_OPTIONS,
+    CONF_PRODUCT, DATA_COORDINATOR, DOMAIN, MB_SOURCE, PRODUCT_NAMES, PRODUCT_SOURCES, SOURCES,
 )
 from .coordinator import LitheAudioCoordinator
 
@@ -149,7 +147,6 @@ class LitheAudioMediaPlayer(CoordinatorEntity[LitheAudioCoordinator], MediaPlaye
             | MediaPlayerEntityFeature.MEDIA_ANNOUNCE
             | MediaPlayerEntityFeature.SHUFFLE_SET
             | MediaPlayerEntityFeature.REPEAT_SET
-            | MediaPlayerEntityFeature.SELECT_SOUND_MODE
         )
         # SEEK only when source is not a live stream
         if not self._client.state.is_live:
@@ -377,53 +374,6 @@ class LitheAudioMediaPlayer(CoordinatorEntity[LitheAudioCoordinator], MediaPlaye
 
     async def async_set_repeat(self, repeat: RepeatMode) -> None:
         await self._client.async_set_repeat(repeat)
-
-    @property
-    def sound_mode(self) -> str | None:
-        """Current EQ preset, exposed as a Denon-style sound_mode."""
-        if self._product == PRODUCT_MICRO:
-            idx = getattr(self._client.state, "sub_profile", None)
-            if idx is not None and 0 <= idx < len(SUB_PROFILE_OPTIONS):
-                return SUB_PROFILE_OPTIONS[idx]
-            return None
-        from .const import EQ_PRESETS
-        idx = getattr(self._client.state, "dsp_eq", None)
-        if idx is not None and 0 <= idx < len(EQ_PRESETS):
-            return EQ_PRESETS[idx]
-        return None
-
-    @property
-    def sound_mode_list(self) -> list[str] | None:
-        if self._product == PRODUCT_MICRO:
-            return list(SUB_PROFILE_OPTIONS)
-        from .const import EQ_PRESETS
-        return list(EQ_PRESETS)
-
-    async def async_select_sound_mode(self, sound_mode: str) -> None:
-        """Set EQ preset by friendly name (Denon-style sound_mode)."""
-        if self._product == PRODUCT_MICRO:
-            if sound_mode not in SUB_PROFILE_OPTIONS:
-                _LOGGER.warning(
-                    "select_sound_mode: unknown Micro profile %r",
-                    sound_mode,
-                )
-                return
-            await self._client.async_dsp_command(
-                SUB_DSP_PROFILE,
-                SUB_PROFILE_OPTIONS.index(sound_mode),
-                SUB_DSP_SET_FIELD,
-            )
-            return
-        from .const import EQ_PRESETS, DSP_EQ
-        if sound_mode not in EQ_PRESETS:
-            _LOGGER.warning(
-                "select_sound_mode: unknown mode %r (available: %s)",
-                sound_mode, EQ_PRESETS,
-            )
-            return
-        idx = EQ_PRESETS.index(sound_mode)
-        _LOGGER.info("select_sound_mode: %s (idx=%d)", sound_mode, idx)
-        await self._client.async_dsp_command(DSP_EQ, idx)
 
     async def async_select_source(self, source: str) -> None:
         """Release the audio path (No Source) or switch to the AUX input."""
