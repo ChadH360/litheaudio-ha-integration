@@ -26,6 +26,7 @@ PLATFORMS = [
     Platform.BUTTON,
     Platform.NUMBER,
     Platform.SELECT,
+    Platform.SWITCH,
     Platform.SENSOR,
 ]
 
@@ -278,10 +279,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         obsolete_unique_ids.append(
             ("switch", f"{host}_{entry.entry_id}_nightmode")
         )
-    # Bluetooth control is not part of this build; remove the old switch.
-    obsolete_unique_ids.append(
-        ("switch", f"{host}_{entry.entry_id}_bluetooth")
-    )
+    if not product_caps["bluetooth_switch"]:
+        obsolete_unique_ids.append(
+            ("switch", f"{host}_{entry.entry_id}_bluetooth")
+        )
     obsolete_unique_ids.extend([
         ("select", f"{host}_{entry.entry_id}_cast_group"),
         ("select", f"{host}_{entry.entry_id}_spotify_target"),
@@ -323,23 +324,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ("button", f"{host}_{entry.entry_id}_chime_{slot}")
         for slot in range(1, 16)
     )
-    # Balance, loudness, night mode, speaker output and the other DSP
-    # switches were removed in 1.4.114.4 (no audible effect on V3 firmware
-    # CR443GP_3566). The EQ bands and EQ preset are kept so the speaker's
-    # settings stay visible. Remove every switch, and every number/select
-    # other than the EQ ones, that this entry left in the registry.
-    keep = {
-        ("number", f"{host}_{entry.entry_id}_{key}")
-        for key in ("treble", "mid", "bass")
-    } | {("select", f"{host}_{entry.entry_id}_eq")}
-    for registry_entry in er.async_entries_for_config_entry(
-        registry, entry.entry_id
-    ):
-        if registry_entry.domain == "switch" or (
-            registry_entry.domain in ("number", "select")
-            and (registry_entry.domain, registry_entry.unique_id) not in keep
-        ):
-            registry.async_remove(registry_entry.entity_id)
     # Sensors that never reported a value on these speakers.
     obsolete_unique_ids.extend(
         ("sensor", f"{host}_{entry.entry_id}_{key}")

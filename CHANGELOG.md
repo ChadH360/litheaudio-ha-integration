@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.114.7 (ChadH360 fork)
+
+The aim is now to match the Lithe app's controls, even where the V3 firmware does not
+act on them yet, so the settings are visible and can be raised with Lithe support.
+
+- **Controls restored:** Loudness, Night Mode, Balance (−6 to +6), Speaker Output
+  (Mono, Stereo, Left, Right) and Bluetooth on/off, alongside the EQ bands and preset.
+  On the V3, Bluetooth uses the same MCU command as the app; it does not read the
+  speaker's web page. All of their values are read back from the speaker.
+- **Timezone.** The speaker's log shows it answering the Lithe app's timezone request
+  (MB#573, RemoteID 0x0000) with `Europe/London`. The integration now also asks that
+  way, retries every 30 seconds until it has an answer (previously it asked only once,
+  on connect), and an empty reply no longer wipes a timezone it already has.
+
 ## 1.4.114.6 (ChadH360 fork)
 
 - **Freeze recorder (diagnostic).** During both freezes Home Assistant's event loop

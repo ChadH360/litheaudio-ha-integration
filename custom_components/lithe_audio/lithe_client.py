@@ -394,6 +394,13 @@ class LitheClient:
                 try:
                     await self._send(0x02, MB_REGISTER, self._registration_payload())
                     await self._send(0x01, MB_DEVICE_NAME, "")
+                    # The 60-second poll rarely runs (every push restarts
+                    # its timer), so retry the timezone here until it
+                    # arrives.
+                    if not self.state.timezone:
+                        await self._send(0x01, MB_TIMEZONE, "")
+                        if self.use_tls:
+                            await self._request_timezone_rid0()
                     _LOGGER.debug("Heartbeat: re-registered with speaker")
                 except Exception as e:
                     _LOGGER.debug("Heartbeat write failed: %s", e)
@@ -402,6 +409,11 @@ class LitheClient:
             pass
         except Exception as e:
             _LOGGER.debug("Heartbeat loop ended: %s", e)
+
+    async def _request_timezone_rid0(self) -> None:
+        """Ask for MB#573 the way the Lithe app does (RemoteID 0x0000)."""
+        await self._send(0x01, MB_TIMEZONE, "", remote_id=0x0000)
+        await asyncio.sleep(0.05)
 
     def _spawn(self, coro) -> asyncio.Task:
         """Start a tracked background task (cancelled on disconnect)."""
@@ -501,6 +513,12 @@ class LitheClient:
         if self.use_tls:
             await self._send(0x01, MB_RSSI, "", remote_id=0x0000)
             await asyncio.sleep(0.05)
+
+        # The Lithe app asks for MB#573 with RemoteID 0x0000, and the speaker
+        # logs show it answering that request. Ask through both routes, as
+        # for MB#151, so the timezone is not left blank.
+        if self.use_tls:
+            await self._request_timezone_rid0()
 
         # MB#91 NETWORK INFO requires SET MACADDR payload (per spec §9.35)
         await self._send(0x02, MB_NETWORK_INFO, "MACADDR")
@@ -2403,7 +2421,13 @@ class LitheClient:
                 _LOGGER.debug("DSP MB#112 parse error: %s", e)
 
         elif mbid == MB_TIMEZONE:
-            self.state.timezone = payload.strip()
+            # An empty reply must not wipe a timezone already received.
+            tz = payload.strip()
+            if tz and tz != self.state.timezone:
+                _LOGGER.debug("%s timezone: %s", self.host, tz)
+                self.state.timezone = tz
+            else:
+                changed = False
 
         elif mbid == MB_INTERFACE_IP:
             # MB#123 — "Wlan:192.168.1.101" or "Eth:192.168.1.100"
