@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.114.8 (ChadH360 fork)
+
+- **EQ and other speaker settings are now sent through the amplifier tunnel.** The
+  Bathroom speaker's log for 13:03 on 5 Dec shows Home Assistant's three EQ changes
+  arriving and being acknowledged with SUCCESS, but never passed to the amplifier: the
+  only line to the amplifier is an acknowledgement with no data. Reads go through the
+  MB#111 tunnel (port 4444), and those do reach the amplifier and get an answer. EQ
+  bands, preset, balance, output, loudness, night mode and Bluetooth now use that
+  tunnel too, falling back to the old MB#112 route only if the tunnel can't be opened.
+  Whether the amplifier acts on them is still to be confirmed by ear.
+
 ## 1.4.114.7 (ChadH360 fork)
 
 The aim is now to match the Lithe app's controls, even where the V3 firmware does not
