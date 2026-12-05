@@ -29,8 +29,18 @@ class LitheAudioCoordinator(DataUpdateCoordinator):
         self.client.register_callback(self._on_speaker_push)
 
     def _on_speaker_push(self) -> None:
-        """Called by client whenever the speaker sends a state update."""
-        self.async_set_updated_data(self.client.state)
+        """Called by client whenever the speaker sends a state update.
+
+        async_set_updated_data() restarts the poll timer, and the speaker
+        pushes at least every 30 seconds (heartbeat reply, play position),
+        so the 60-second safety-net refresh never ran. Notify the entities
+        without touching the timer, except after a failed update, when
+        async_set_updated_data() is needed to mark the speaker available.
+        """
+        if self.last_update_success:
+            self.async_update_listeners()
+        else:
+            self.async_set_updated_data(self.client.state)
 
     async def _async_update_data(self):
         """Poll: request full state refresh if connected."""
