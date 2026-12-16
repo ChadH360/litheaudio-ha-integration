@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.115 (ChadH360 fork)
+
+- **Three-part version number.** Four-part versions such as 1.4.114.10 are not valid
+  semantic versions, so GitHub lists that release below 1.4.114.4 and Home Assistant's
+  Marketplace kept offering 1.4.114.9 as the newest. From now on versions use three parts.
+  No code changes since 1.4.114.10, which this release delivers (device lookup for
+  Home Assistant 2026.12 and the V3 timezone request).
+
 ## 1.4.114.10 (ChadH360 fork)
 
 - **Device lookup updated for Home Assistant 2026.12.** 2026.12 deprecates
