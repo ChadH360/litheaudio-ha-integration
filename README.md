@@ -9,7 +9,7 @@ It keeps speaker control and the sound settings, drops the extras, and fixes sev
 problems found on WiFi Speaker V3 hardware. See [What changed from the official
 integration](#what-changed-from-the-official-integration).
 
-**Current version: 1.4.114.10** · tested on Home Assistant 2026.12 with two WiFi
+**Current version: 1.4.115** · tested on Home Assistant 2026.12 with two WiFi
 Speaker V3 units on firmware `CR443GP_3566`. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
